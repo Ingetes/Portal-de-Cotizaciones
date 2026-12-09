@@ -1047,58 +1047,107 @@ function postDownloadToParent(blob, fileName, mime){
   .replace(/[\u0300-\u036f]/g,'');
 
 // Detecta columnas del Mall (Referencia/Cantidad/Descripción) con sinónimos y coincidencia parcial
+
 function detectMallCols(ws){
+
   const range = XLSX.utils.decode_range(ws['!ref']);
-  const maxR = Math.min(range.s.r + 15, range.e.r);
-  const maxC = Math.min(range.s.c + 30, range.e.c);
 
-  // Sinónimos “fuertes”
-  const refStrong = [
-    'ID DE MATERIAL','ID MATERIAL','MATERIAL','ID del producto (MLFB)','Article No. (MLFB)',
-    'NUMERO ART','NÚMERO ART','MFN','REFERENCIA','MATERIAL ID','MATERIAL NO','MATERIAL NUMBER'
-  ];
-  const qtyStrong = [
-    'CANTIDAD','CANT','QTY','QUANTITY','CANTIDAD SOLICITADA','QTY ORDERED','ORDER QTY'
+  const maxR = Math.min(range.s.r + 20, range.e.r);
+  const maxC = Math.min(range.s.c + 40, range.e.c);
+
+  // Normalizar encabezados
+  const normHeader = s => String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z0-9]/gi, '')
+    .toUpperCase();
+
+  // Referencias válidas
+  // IMPORTANTE: MFN, GTIN/EAN, CAN y Position No. NO son referencias.
+  const refHeaders = [
+    'ARTICLENOMLFB',
+    'IDDELPRODUCTOMLFB',
+    'REFERENCIA'
   ];
 
-  let headerRow = range.s.r, colRef=null, colQty=null, colDesc=null;
+  const qtyHeaders = [
+    'CANTIDAD',
+    'CANT',
+    'QTY',
+    'QUANTITY',
+    'CANTIDADSOLICITADA',
+    'QTYORDERED',
+    'ORDERQTY'
+  ];
+
+  const descHeaders = [
+    'DESCRIPCION',
+    'DESCRIPTION'
+  ];
+
+  const optsHeaders = [
+    'OPCION',
+    'OPCIONES',
+    'OPTION',
+    'OPTIONS'
+  ];
+
+  let headerRow = null;
+  let colRef = null;
+  let colQty = null;
+  let colDesc = null;
   let colOpts = null;
 
-  // 1) Buscar coincidencias fuertes o parciales (ej: "ID DE MATERI")
-  const hitRef = t => {
-    if (!t) return false;
-    // preferencia: si empieza por "ID DE MATERI" o contiene "MATERIAL"
-    if (t.startsWith('ID DE MATERI')) return true;
-    if (t.includes('MATERIAL')) return true;
-    return refStrong.some(k => t.includes(k));
-  };
-  const hitQty = t => qtyStrong.some(k => t.includes(k));
+  // Buscar encabezados en una misma fila
+  for (let r = range.s.r; r <= maxR; r++){
 
-for (let r = range.s.r; r <= maxR; r++){
-  for (let c = range.s.c; c <= maxC; c++){
-    const t = H(ws[XLSX.utils.encode_cell({r,c})]?.v);
-    if (!t) continue;
+    const found = {};
 
-if (colOpts === null && (t.includes('OPCION') || t.includes('OPCIONES') || t.includes('OPTION') || t.includes('OPTIONS'))) {
-  colOpts = c;
-  headerRow = r;
-}
+    for (let c = range.s.c; c <= maxC; c++){
 
-    if (colRef === null && hitRef(t)) { colRef = c; headerRow = r; }
-    if (colQty === null && hitQty(t)) { colQty = c; headerRow = r; }
-    if (colDesc === null && (t.includes('DESCRIPCION') || t.includes('DESCRIPTION'))) {
-      colDesc = c; headerRow = r;
+      const raw = ws[XLSX.utils.encode_cell({r,c})]?.v;
+      const h = normHeader(raw);
+
+      if (!h) continue;
+
+      if (refHeaders.includes(h)) found[h] = c;
+      if (qtyHeaders.includes(h)) found.qty = c;
+      if (descHeaders.includes(h)) found.desc = c;
+      if (optsHeaders.includes(h)) found.opts = c;
+    }
+
+    // Prioridad: Article No. (MLFB)
+    const ref =
+      found['ARTICLENOMLFB'] ??
+      found['IDDELPRODUCTOMLFB'] ??
+      found['REFERENCIA'];
+
+    if (ref !== undefined){
+
+      headerRow = r;
+      colRef = ref;
+      colQty = found.qty ?? null;
+      colDesc = found.desc ?? null;
+      colOpts = found.opts ?? null;
+
+      break;
     }
   }
-  if (colRef !== null && colQty !== null) break;
-}
 
-  // 2) Fallback: tomar primera/segunda columna si no se encontró nada
-  if (colRef === null) colRef = range.s.c;
-  if (colQty === null) colQty = Math.min(range.s.c + 1, range.e.c);
+  // No inventar columnas si no encuentra la referencia
+  if (colRef === null){
+    throw new Error(
+      'No se encontró Article No. (MLFB). No se utilizará MFN, GTIN/EAN, CAN ni Position No.'
+    );
+  }
 
-  return { headerRow, colRef, colQty, colDesc, colOpts };
-
+  return {
+    headerRow,
+    colRef,
+    colQty,
+    colDesc,
+    colOpts
+  };
 }
 
 // --- Detecta columnas del INVENTARIO (Referencia/Descripción/Cantidad/Marca) ---
