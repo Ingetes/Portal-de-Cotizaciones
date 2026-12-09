@@ -344,62 +344,139 @@ function loadInventario(wb){
     `Hoja "${sheetName}" • ${invRefs.size} referencias (suma REGULAR + OEMS + MIGRACION).`;
 }
 
+
 function loadCotizacion(wb){
-  const sheetName = pickSheetByNameLike(wb, ['LOCATIVO']);
-  const ws = wb.Sheets[sheetName];
-  const range = XLSX.utils.decode_range(ws['!ref']);
 
-  // Normaliza encabezados: mayúsculas, sin tildes, sin espacios/puntos
-  const normHeader = v => String(v||'')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g,'') // quita tildes
-    .replace(/\./g,'')                                // quita puntos
-    .replace(/\s+/g,'')                               // quita espacios
-    .trim().toUpperCase();
+  // Normalizar encabezados: mayúsculas, sin tildes ni signos
+  const normHeader = v => String(v ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z0-9]/gi, '')
+    .toUpperCase();
 
-// Coincide con normHeader: MAYÚSCULAS, sin espacios, sin tildes
-const isRefHeader = h => /^(IDDELPRODUCTO(MLFB)|ARTICLENO.(MLFB))$/.test(h);
-const isQtyHeader = h => /^(CANT|CANTIDAD|CANTSOLICITADA|CANTIDADSOLICITADA|QTY|QUANTITY)$/.test(h);
+  // Encabezados válidos para REFERENCIA
+  const refHeaders = [
+    'ARTICLENOMLFB',
+    'IDDELPRODUCTOMLFB',
+    'REFERENCIA'
+  ];
 
-  // Detecta columnas por encabezado (busca en las primeras filas/columnas)
-  let colRef = null, colQty = null, headerRow = range.s.r;
-  const maxLookRows = Math.min(range.s.r + 10, range.e.r);
-  const maxLookCols = Math.min(range.s.c + 20, range.e.c);
+  // Encabezados válidos para CANTIDAD
+  const qtyHeaders = [
+    'CANT',
+    'CANTIDAD',
+    'CANTSOLICITADA',
+    'CANTIDADSOLICITADA',
+    'QTY',
+    'QUANTITY',
+    'ORDERQUANTITY',
+    'QTYORDERED'
+  ];
 
-  for (let r = range.s.r; r <= maxLookRows && (colRef===null || colQty===null); r++){
-    for (let c = range.s.c; c <= maxLookCols && (colRef===null || colQty===null); c++){
-      const cell = ws[XLSX.utils.encode_cell({r,c})];
-      const text = normHeader(cell?.v);
-      if (!text) continue;
-      if (isRefHeader(text) && colRef===null){ colRef = c; headerRow = r; }
-      if (isQtyHeader(text) && colQty===null){ colQty = c; headerRow = r; }
+  let ws = null;
+  let sheetName = '';
+  let headerRow = null;
+  let colRef = null;
+  let colQty = null;
+
+  // Buscar los encabezados en todas las hojas del Excel
+  for (const name of wb.SheetNames) {
+
+    const sheet = wb.Sheets[name];
+    if (!sheet || !sheet['!ref']) continue;
+
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+
+    const maxRow = Math.min(range.e.r, range.s.r + 20);
+    const maxCol = Math.min(range.e.c, range.s.c + 40);
+
+    for (let r = range.s.r; r <= maxRow; r++) {
+
+      let foundRefs = {};
+      let foundQty = null;
+
+      for (let c = range.s.c; c <= maxCol; c++) {
+
+        const value = sheet[XLSX.utils.encode_cell({r, c})]?.v;
+        const h = normHeader(value);
+
+        if (refHeaders.includes(h)) {
+          foundRefs[h] = c;
+        }
+
+        if (qtyHeaders.includes(h)) {
+          foundQty = c;
+        }
+      }
+
+      // Ambos encabezados deben estar en la misma fila
+      if (Object.keys(foundRefs).length && foundQty !== null) {
+
+        // Priorizar Article No. (MLFB), después ID MLFB y REFERENCIA
+        const selectedRef =
+          foundRefs['ARTICLENOMLFB'] ??
+          foundRefs['IDDELPRODUCTOMLFB'] ??
+          foundRefs['REFERENCIA'];
+
+        ws = sheet;
+        sheetName = name;
+        headerRow = r;
+        colRef = selectedRef;
+        colQty = foundQty;
+
+        break;
+      }
     }
+
+    if (ws) break;
   }
 
-  // Fallbacks por si no encuentra encabezados (mejor esfuerzo)
-  if (colRef === null) colRef = 3;   // D
-  if (colQty === null) colQty = 4;   // E
+  // No asumir columnas por defecto
+  if (!ws || colRef === null || colQty === null) {
+    throw new Error(
+      'No se encontraron los encabezados de REFERENCIA / ARTICLE NO. (MLFB) y CANTIDAD en el Excel.'
+    );
+  }
 
-  // Lee filas y acumula cantidades por referencia
+  // Leer referencias y cantidades
+  const range = XLSX.utils.decode_range(ws['!ref']);
   const map = new Map();
-  for (let r = headerRow + 1; r <= range.e.r; r++){
-    const cR = ws[XLSX.utils.encode_cell({r, c: colRef})];
-    const cQ = ws[XLSX.utils.encode_cell({r, c: colQty})];
-    if (!cR) continue;
 
-    const refN = normRef(cR.v);
-    if (!refN || refN === 'REFERENCIA') continue;
+  for (let r = headerRow + 1; r <= range.e.r; r++) {
 
-    const req = parseQty(cQ?.v || 0);
+    const rawRef = ws[XLSX.utils.encode_cell({
+      r, c: colRef
+    })]?.v;
+
+    const rawQty = ws[XLSX.utils.encode_cell({
+      r, c: colQty
+    })]?.v;
+
+    const refN = normRef(rawRef);
+
+    if (!refN) continue;
+
+    const qty = parseQty(rawQty);
+
+    if (qty <= 0) continue;
+
     const prev = map.get(refN) || 0;
-    map.set(refN, prev + (req || 0));
+    map.set(refN, prev + qty);
   }
 
-  cotMap = new Map(Array.from(map.entries()).map(([k,v]) => [k,{req:v}]));
+  cotMap = new Map(
+    Array.from(map.entries()).map(([k, v]) => [k, {req: v}])
+  );
+
   cotRefs = Array.from(cotMap.keys());
 
-  // Info útil: muestra qué columnas detectó (letras)
-  const colL = n => XLSX.utils.encode_col(n);
-  $('#cotInfo').textContent = `Hoja "${sheetName}" • ${cotRefs.length} referencias`;
+  // Mostrar qué columnas detectó
+  const colLetter = n => XLSX.utils.encode_col(n);
+
+  $('#cotInfo').textContent =
+    `Hoja "${sheetName}" • ${cotRefs.length} referencias • ` +
+    `Referencia: ${colLetter(colRef)} • ` +
+    `Cantidad: ${colLetter(colQty)}`;
 }
 
 // Compara una lista de referencias y (opcional) agrega al resultado existente
