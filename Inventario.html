@@ -357,7 +357,7 @@ function loadCotizacion(wb){
     .trim().toUpperCase();
 
 // Coincide con normHeader: MAYÚSCULAS, sin espacios, sin tildes
-const isRefHeader = h => /^(REFERENCIA|REF|NPARTE|NROPARTE|IDDELPRODUCTO(MLFB)|IDDEMATERIAL|IDMATERIAL|ARTICLENO.(MLFB))$/.test(h);
+const isRefHeader = h => /^(IDDELPRODUCTO(MLFB)|ARTICLENO.(MLFB))$/.test(h);
 const isQtyHeader = h => /^(CANT|CANTIDAD|CANTSOLICITADA|CANTIDADSOLICITADA|QTY|QUANTITY)$/.test(h);
 
   // Detecta columnas por encabezado (busca en las primeras filas/columnas)
