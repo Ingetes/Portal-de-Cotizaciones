@@ -1054,7 +1054,7 @@ function detectMallCols(ws){
 
   // Sinónimos “fuertes”
   const refStrong = [
-    'ID DE MATERIAL','ID MATERIAL','MATERIAL',
+    'ID DE MATERIAL','ID MATERIAL','MATERIAL','ID del producto (MLFB)','Article No. (MLFB)',
     'NUMERO ART','NÚMERO ART','MFN','REFERENCIA','MATERIAL ID','MATERIAL NO','MATERIAL NUMBER'
   ];
   const qtyStrong = [
@@ -1101,7 +1101,6 @@ if (colOpts === null && (t.includes('OPCION') || t.includes('OPCIONES') || t.inc
 
 }
 
-// --- Detecta columnas del INVENTARIO (Referencia/Descripción/Cantidad) ---
 // --- Detecta columnas del INVENTARIO (Referencia/Descripción/Cantidad/Marca) ---
 function detectInvCols(ws){
   const range = XLSX.utils.decode_range(ws['!ref']);
