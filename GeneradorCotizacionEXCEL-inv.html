@@ -902,7 +902,7 @@ function renderInvUI() {
     const cols=headers.map(h=>({raw:h, n:norm(h)}));
     const find=(arr)=>{const hit=cols.find(c=>arr.some(p=>c.n.includes(norm(p)))); return hit?hit.raw:null};
     return {
-      referencia:   find(['id de material','ID del producto (MLFB)','Article No. (MLFB)','referencia']),
+      referencia:   find(['ID del producto (MLFB)','Article No. (MLFB)']),
       opciones:     find(['opcion','opciones','options','option']),
       cantidad:     find(['cantidad','qty','quantity']),
       descripcion:  find(['descripcion','descripción','description']),
