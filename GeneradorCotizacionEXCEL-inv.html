@@ -909,7 +909,6 @@ function renderInvUI() {
       precio:       find(['Precio (COP)','Price (COP)']),
       tarificacion: find(['unidad de tarificación','unidad de tarificacion','tarificación','tarificacion','pricing unit','price unit']),
       descuento:    find(['descuento (%)','descuento','discount']),
-      fecha:        find(['Estimated dispatch time (Working Days)','Tiempo estimado de despacho (días laborables)'])
     };
   }
   const toNum=v=>{ if(typeof v==='number')return v; const s=String(v).replace(/[^0-9,.-]/g,'').replace(/,(?=\d{3}(\D|$))/g,'').replace(',', '.'); const n=parseFloat(s); return isFinite(n)?n:0; };
@@ -1332,7 +1331,7 @@ if(missing.length){
     return; 
   }
   const m = autoMap();
-  const miss = ['referencia','cantidad','descripcion','precio','descuento','fecha'].filter(k=>!m[k]);
+  const miss = ['referencia','cantidad','descripcion','precio','descuento'].filter(k=>!m[k]);
   if (miss.length){ 
     alert('No se encontraron columnas requeridas: ' + miss.join(', ')); 
     return; 
@@ -1354,38 +1353,20 @@ const p = precioLista / tarifa;
   const costo = p*(1 - d/100);
   const vUnit = costo*(factor||1) + (envio || 0);
 
-  // --- DISPONIBILIDAD: si el inventario dice INGETES (o hay stock) => 3-5 días; si no, la del Mall
-const baseRef = String(r[m.referencia] || '').trim();
-const optRef  = m.opciones ? String(r[m.opciones] || '').trim() : '';
-const refTxt  = (baseRef + optRef).trim();
-const refNorm = normRef(refTxt);
+  // --- DISPONIBILIDAD: únicamente según inventario INGETES
+  const baseRef = String(r[m.referencia] || '').trim();
+  const optRef  = m.opciones ? String(r[m.opciones] || '').trim() : '';
+  const refTxt  = (baseRef + optRef).trim();
+  const refNorm = normRef(refTxt);
+
   const invRow   = invMap.get(refNorm);
   const stockInv = Number(invRow?.cantidad || 0);
 
-  // Tomamos la fecha literal del Mall si viene
-  const fechaMall = String(r[m.fecha] || '').trim(); // columna “Fecha de entrega estimada”
-  let disp = '';
-
-  if (stockInv <= 0) {
-    // 🔴 No hay inventario local: usar directamente la fecha del Mall
-    disp = disponibilidad(fechaMall) || (fechaMall || '');
-  } else if (stockInv >= cant) {
-    // 🟢 Hay inventario suficiente
-    disp = '3-5 días salvo venta previa';
-  } else {
-    // 🟠 Hay inventario pero NO alcanza: parte Ingetes + parte Siemens
-    const faltan   = Math.max(0, cant - stockInv);
-    const colaMall = disponibilidad(fechaMall) || fechaMall || '';
-    const LOCAL_TXT = '3-5 días salvo venta previa';
-  
-    // Si Siemens también da 3-5 días, al final TODO llega igual → simplificar
-    if (colaMall && colaMall.trim() === LOCAL_TXT) {
-      disp = LOCAL_TXT;
-    } else {
-      // Si los plazos sí son distintos, mostramos el detalle por unidades
-      disp = `${unidadesTxt(stockInv)} ${LOCAL_TXT}\n${unidadesTxt(faltan)} ${colaMall}`;
-    }
-  }
+  // Si hay inventario, indicar 3-5 días.
+  // Si no hay inventario, dejar disponibilidad vacía.
+const disp = stockInv >= cant && cant > 0
+  ? '3-5 días salvo venta previa'
+  : '';
 
   return {
     item: idx+1,
@@ -1481,7 +1462,7 @@ const norm = s => String(s||'')
 const SOLO_RAPIDO = '3-5 DIAS SALVO VENTA PREVIA';
 if (norm(it.disponibilidad) !== SOLO_RAPIDO) {
   // canela oscuro ~30% (ARGB)
-  cellDisp.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC6A87D' } };
+  cellDisp.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
   cellDisp.font = { color: { argb: 'FF000000' } }; // (opcional) texto en blanco para mejor contraste
 }
     
@@ -1932,3 +1913,4 @@ wsLoc['K' + frDesc].z = '"$" #,##0';
 </body>
 
 </html>
+
